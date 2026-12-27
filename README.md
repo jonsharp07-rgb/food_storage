@@ -142,6 +142,15 @@ Regenerate it with `python tools/make_workbook.py` (needs `openpyxl`).
 
 **In the app:** Settings → Excel → *Export to Excel* / *Import from Excel…* use the same Items / Stock / Containers / Locations layout, so you can move data between the app and the workbook either way. Import is merge-only: items match on barcode or name+brand, containers on code; nothing is deleted. If an item has rows on the Stock sheet, its batches are replaced by those rows.
 
+**Quick-entry form (no server, no hosting):** `excel/Food-Storage-Entry.html` is a single local file that adds stock, uses stock (oldest first), and adds items and containers, then writes straight into the workbook.
+
+1. Close the workbook in Excel (Windows locks open files).
+2. Double-click `Food-Storage-Entry.html` (it opens in Chrome or Edge on a computer).
+3. Click *Open workbook…* and pick `Food-Storage-Inventory.xlsx`. It remembers the file; next time click *Reopen*.
+4. Use the tabs. Each save re-reads the file, applies your change, and writes it back; formulas and formatting are kept. Reopen the workbook in Excel to see the results.
+
+It needs desktop Chrome or Edge (the File System Access API). It does not work in Firefox, Safari or on phones. The file may live in a OneDrive/Dropbox folder.
+
 Limits: the workbook has no barcode scanning, no one-tap "use 1", and no QR on labels (use the app's QR labels for that).
 
 ## Limits and design decisions
@@ -166,7 +175,7 @@ js/sync.js              Linked file, Dropbox and backup sync
 js/scanner.js           Camera / photo barcode scanning
 js/config.js            Optional deployment settings (Dropbox app key)
 js/excel.js             Excel import/export (uses vendor/xlsx.mini.min.js, SheetJS, Apache-2.0)
-excel/                  Standalone Excel workbook (built by tools/make_workbook.py)
+excel/                  Standalone Excel workbook (built by tools/make_workbook.py) and Food-Storage-Entry.html quick-entry form
 vendor/zxing.min.js     ZXing barcode decoder (Apache-2.0, see vendor/ZXING-LICENSE)
 icons/                  App icons (regenerate PNGs with: python tools/make_icons.py)
 tests/                  Merge logic tests

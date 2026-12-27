@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Food Storage - Quick Entry</title>
+<style>
+  :root { --green:#2f6b3a; --bg:#f4f6f2; --line:#cfd8cc; --warn:#b42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.4 system-ui,Segoe UI,Roboto,sans-serif; background:var(--bg); color:#1d2a20; }
+  header { background:var(--green); color:#fff; padding:14px 20px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:20px; margin:0; flex:1; }
+  main { max-width:760px; margin:0 auto; padding:16px; }
+  button, .btn { font:inherit; border:1px solid var(--green); background:#fff; color:var(--green); border-radius:8px; padding:8px 14px; cursor:pointer; }
+  button.primary { background:var(--green); color:#fff; }
+  header button { border-color:#fff; background:transparent; color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; margin:12px 0; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; }
+  .tabs button.on { background:var(--green); color:#fff; }
+  label { display:block; font-weight:600; margin:12px 0 4px; }
+  input, select { width:100%; font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:8px; background:#fffbe6; }
+  .hint { color:#667; font-size:13px; font-weight:400; }
+  .info { color:#355; font-size:14px; min-height:20px; margin-top:6px; }
+  .row2 { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .actions { margin-top:16px; display:flex; gap:10px; }
+  #log div { padding:6px 0; border-bottom:1px solid #eee; font-size:14px; white-space:pre-wrap; }
+  #log .err { color:var(--warn); }
+  .hide { display:none; }
+  #welcome p { margin:6px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Food Storage - Quick Entry</h1>
+  <span id="fname"></span>
+  <button id="open">Open workbook…</button>
+</header>
+<main>
+  <section id="welcome" class="card">
+    <p><b>1.</b> Close the workbook in Excel (Excel locks the file while it is open).</p>
+    <p><b>2.</b> Click <b>Open workbook…</b> and choose <code>Food-Storage-Inventory.xlsx</code>.</p>
+    <p><b>3.</b> Use the forms: each Save writes straight into the workbook file. Nothing is sent anywhere.</p>
+    <p class="hint">Needs Chrome or Edge on a computer (Windows, Mac, Linux). This page works from a local file; no web server is needed.</p>
+    <p><button id="reopen" class="hide primary"></button></p>
+  </section>
+
+  <div id="app" class="hide">
+    <div class="tabs" id="tabs"></div>
+
+    <form class="card" id="f-stock" data-tab="Add stock">
+      <label>Item <input name="item" list="dl-items" autocomplete="off" required></label>
+      <div class="info" id="info-stock"></div>
+      <div class="row2">
+        <label>Quantity <input name="qty" type="number" min="0" step="any" required></label>
+        <label>Container <span class="hint">(optional)</span><input name="container" list="dl-containers" autocomplete="off"></label>
+      </div>
+      <div class="row2">
+        <label>Purchased <span class="hint">(blank = today)</span><input name="purchased" type="date"></label>
+        <label>Best by <input name="expires" type="date"></label>
+      </div>
+      <div class="actions"><button class="primary">Save to workbook</button><button type="reset">Clear</button></div>
+    </form>
+
+    <form class="card hide" id="f-use" data-tab="Use stock">
+      <p class="hint">Takes food out, oldest best-by first (FIFO).</p>
+      <label>Item <input name="item" list="dl-items" autocomplete="off" required></label>
+      <div class="info" id="info-use"></div>
+      <div class="row2">
+        <label>Quantity used <input name="qty" type="number" min="0" step="any" required></label>
+        <label>Only from container <span class="hint">(optional)</span><input name="container" list="dl-containers" autocomplete="off"></label>
+      </div>
+      <div class="actions"><button class="primary">Save to workbook</button><button type="reset">Clear</button></div>
+    </form>
+
+    <form class="card hide" id="f-item" data-tab="New item">
+      <label>Name <input name="name" required></label>
+      <div class="row2">
+        <label>Brand <input name="brand"></label>
+        <label>Barcode <input name="barcode" inputmode="numeric"></label>
+      </div>
+      <div class="row2">
+        <label>Category <input name="category" list="dl-category"></label>
+        <label>Unit <input name="unit" list="dl-unit"></label>
+      </div>
+      <div class="row2">
+        <label>Preservation type <input name="preservation" list="dl-preservation"></label>
+        <label>Storage type <input name="storage" list="dl-storage"></label>
+      </div>
+      <div class="row2">
+        <label>Location <input name="location" list="dl-location"></label>
+        <label>Shelf / spot <input name="shelf"></label>
+      </div>
+      <div class="row2">
+        <label>Restock at <span class="hint">(shopping list at or below)</span><input name="minQty" type="number" min="0" step="any"></label>
+        <label>Target stock <input name="targetQty" type="number" min="0" step="any"></label>
+      </div>
+      <label>Notes <input name="notes"></label>
+      <div class="actions"><button class="primary">Save to workbook</button><button type="reset">Clear</button></div>
+    </form>
+
+    <form class="card hide" id="f-cont" data-tab="New container">
+      <p class="hint">The code (for example B-004) is generated for you. Print labels from the Labels sheet.</p>
+      <label>Name <input name="name" placeholder="Bucket 4" required></label>
+      <div class="row2">
+        <label>Kind <input name="kind" list="dl-kind"></label>
+        <label>Location <input name="location" list="dl-location"></label>
+      </div>
+      <label>Notes <input name="notes"></label>
+      <div class="actions"><button class="primary">Save to workbook</button><button type="reset">Clear</button></div>
+    </form>
+
+    <div class="card"><b>Activity</b><div id="log"></div></div>
+  </div>
+</main>
+<datalist id="dl-items"></datalist><datalist id="dl-containers"></datalist><datalist id="dl-category"></datalist>
+<datalist id="dl-preservation"></datalist><datalist id="dl-storage"></datalist><datalist id="dl-unit"></datalist>
+<datalist id="dl-location"></datalist><datalist id="dl-kind"></datalist>
+
+<script>
+'use strict';
+/* ===== Minimal zip reader/writer (uses the browser's built-in deflate) ===== */
+const Zip = (function () {
+  const te = new TextEncoder(), td = new TextDecoder();
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; }
+  function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = table[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  async function pipe(u8, stream) {
+    return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(stream)).arrayBuffer());
+  }
+  const inflate = u8 => pipe(u8, new DecompressionStream('deflate-raw'));
+  const deflate = u8 => pipe(u8, new CompressionStream('deflate-raw'));
+
+  function read(buf) {
+    const u8 = new Uint8Array(buf), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let e = u8.length - 22;
+    while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error('This is not an .xlsx file.');
+    const count = dv.getUint16(e + 10, true);
+    let p = dv.getUint32(e + 16, true);
+    const entries = new Map();
+    for (let i = 0; i < count; i++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('Corrupt zip directory.');
+      const method = dv.getUint16(p + 10, true), crc = dv.getUint32(p + 16, true), csize = dv.getUint32(p + 20, true),
+        usize = dv.getUint32(p + 24, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true),
+        cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+      const name = td.decode(u8.subarray(p + 46, p + 46 + nl));
+      const lnl = dv.getUint16(lo + 26, true), lel = dv.getUint16(lo + 28, true);
+      const start = lo + 30 + lnl + lel;
+      entries.set(name, { name, method, crc, usize, raw: u8.subarray(start, start + csize) });
+      p += 46 + nl + el + cl;
+    }
+    return entries;
+  }
+  async function getText(entry) {
+    const data = entry.method === 0 ? entry.raw : await inflate(entry.raw);
+    return td.decode(data);
+  }
+  async function setText(entry, text) {
+    const data = te.encode(text);
+    entry.crc = crc32(data); entry.usize = data.length; entry.method = 8; entry.raw = await deflate(data);
+  }
+  function write(entries) {
+    const parts = [], central = [];
+    let offset = 0;
+    for (const e of entries.values()) {
+      const name = te.encode(e.name);
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0, true); lh.setUint16(8, e.method, true);
+      lh.setUint16(10, 0, true); lh.setUint16(12, 33, true); lh.setUint32(14, e.crc, true);
+      lh.setUint32(18, e.raw.length, true); lh.setUint32(22, e.usize, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      parts.push(new Uint8Array(lh.buffer), name, e.raw);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(10, e.method, true);
+      ch.setUint16(14, 33, true); ch.setUint32(16, e.crc, true); ch.setUint32(20, e.raw.length, true); ch.setUint32(24, e.usize, true);
+      ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+      central.push(new Uint8Array(ch.buffer), name);
+      offset += 30 + name.length + e.raw.length;
+    }
+    const cdSize = central.reduce((s, a) => s + a.length, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.size, true); end.setUint16(10, entries.size, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+    return new Blob(parts.concat(central, [new Uint8Array(end.buffer)]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+  return { read, write, getText, setText };
+})();
+
+/* ===== Workbook model: edits the sheet XML in place so formatting, formulas and validation survive ===== */
+const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const colNum = s => { let n = 0; for (const ch of s) n = n * 26 + ch.charCodeAt(0) - 64; return n; };
+const refCol = ref => colNum(/^[A-Z]+/.exec(ref)[0]);
+const serialFromISO = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5) + 25569 : null; };
+const isoFromSerial = n => new Date(Math.round((n - 25569) * 864e5)).toISOString().slice(0, 10);
+const todayISO = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+
+class Sheet {
+  constructor(book, name, doc) {
+    this.book = book; this.name = name; this.doc = doc;
+    this.sd = doc.getElementsByTagNameNS(NS, 'sheetData')[0];
+    this.rows = new Map();
+    for (const r of this.sd.children) this.rows.set(+r.getAttribute('r'), r);
+    this.dirty = false;
+  }
+  cellEl(col, n, create) {
+    let row = this.rows.get(n);
+    if (!row) {
+      if (!create) return null;
+      row = this.doc.createElementNS(NS, 'row'); row.setAttribute('r', n);
+      let next = null;
+      for (const e of this.sd.children) if (+e.getAttribute('r') > n) { next = e; break; }
+      this.sd.insertBefore(row, next); this.rows.set(n, row);
+    }
+    let next = null;
+    for (const c of row.children) {
+      const cc = refCol(c.getAttribute('r'));
+      if (cc === col) return c;
+      if (cc > col) { next = c; break; }
+    }
+    if (!create) return null;
+    const c = this.doc.createElementNS(NS, 'c');
+    c.setAttribute('r', colName(col) + n);
+    row.insertBefore(c, next);
+    return c;
+  }
+  get(col, n) {
+    const c = this.cellEl(col, n, false);
+    if (!c) return '';
+    const t = c.getAttribute('t'), v = c.getElementsByTagNameNS(NS, 'v')[0];
+    if (t === 'inlineStr') return Array.from(c.getElementsByTagNameNS(NS, 't')).map(x => x.textContent).join('');
+    if (!v || v.textContent === '') return '';
+    if (t === 's') return this.book.shared[+v.textContent] || '';
+    if (t === 'str' || t === 'e') return v.textContent;
+    if (t === 'b') return v.textContent === '1';
+    return parseFloat(v.textContent);
+  }
+  set(col, n, value, isDate) {
+    const c = this.cellEl(col, n, true);
+    while (c.firstChild) c.removeChild(c.firstChild);
+    c.removeAttribute('t');
+    if (isDate && !c.hasAttribute('s')) c.setAttribute('s', this.book.dateStyle());
+    if (value === '' || value == null) { this.dirty = true; return; }
+    if (typeof value === 'number') {
+      const v = this.doc.createElementNS(NS, 'v'); v.textContent = String(value); c.appendChild(v);
+    } else {
+      c.setAttribute('t', 'inlineStr');
+      const is = this.doc.createElementNS(NS, 'is'), t = this.doc.createElementNS(NS, 't');
+      t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+      t.textContent = String(value); is.appendChild(t); c.appendChild(is);
+    }
+    this.dirty = true;
+  }
+  firstEmpty(last) {
+    for (let n = 2; n <= last; n++) if (this.get(1, n) === '') return n;
+    return 0;
+  }
+  each(fn) { // rows with something in column A, in sheet order
+    for (const n of Array.from(this.rows.keys()).sort((a, b) => a - b)) if (n >= 2 && this.get(1, n) !== '') fn(n);
+  }
+}
+function colName(n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+
+const LIMITS = { Items: 1501, Stock: 3001, Containers: 301, Locations: 101, Lists: 41 };
+const LISTCOL = { category: 1, preservation: 2, storage: 3, unit: 4, kind: 5 };
+
+class Book {
+  static async open(buf) {
+    const b = new Book();
+    b.entries = Zip.read(buf);
+    const parse = async name => {
+      const e = b.entries.get(name);
+      if (!e) return null;
+      const doc = new DOMParser().parseFromString(await Zip.getText(e), 'application/xml');
+      if (doc.getElementsByTagName('parsererror').length) throw new Error('Could not read ' + name);
+      return doc;
+    };
+    b.parse = parse;
+    b.wbDoc = await parse('xl/workbook.xml');
+    if (!b.wbDoc) throw new Error('This is not an Excel workbook.');
+    const rels = await parse('xl/_rels/workbook.xml.rels');
+    const target = {};
+    for (const r of rels.getElementsByTagName('Relationship')) {
+      let t = r.getAttribute('Target');
+      target[r.getAttribute('Id')] = t.charAt(0) === '/' ? t.slice(1) : 'xl/' + t;
+    }
+    b.sheetPaths = {};
+    for (const s of b.wbDoc.getElementsByTagName('sheet')) {
+      b.sheetPaths[s.getAttribute('name')] = target[s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id')];
+    }
+    for (const need of ['Items', 'Stock', 'Containers', 'Locations', 'Lists']) {
+      if (!b.sheetPaths[need]) throw new Error('This workbook has no "' + need + '" sheet. Open Food-Storage-Inventory.xlsx.');
+    }
+    b.shared = [];
+    const ss = await parse('xl/sharedStrings.xml');
+    if (ss) for (const si of ss.getElementsByTagNameNS(NS, 'si')) b.shared.push(Array.from(si.getElementsByTagNameNS(NS, 't')).map(t => t.textContent).join(''));
+    b.sheets = {};
+    for (const name of Object.keys(b.sheetPaths)) {
+      if (['Items', 'Stock', 'Containers', 'Locations', 'Lists'].includes(name)) b.sheets[name] = new Sheet(b, name, await parse(b.sheetPaths[name]));
+    }
+    return b;
+  }
+
+  dateStyle() {
+    if (this._dateStyle != null) return this._dateStyle;
+    const doc = this.stylesDoc, xfs = doc.getElementsByTagNameNS(NS, 'cellXfs')[0];
+    let fmtId = null;
+    const nf = doc.getElementsByTagNameNS(NS, 'numFmts')[0];
+    if (nf) for (const f of nf.children) if (f.getAttribute('formatCode') === 'yyyy-mm-dd') fmtId = f.getAttribute('numFmtId');
+    if (fmtId === null) fmtId = '14';
+    const list = Array.from(xfs.children);
+    for (let i = 0; i < list.length; i++) if (list[i].getAttribute('numFmtId') === fmtId) return (this._dateStyle = i);
+    const xf = doc.createElementNS(NS, 'xf');
+    xf.setAttribute('numFmtId', fmtId); xf.setAttribute('fontId', '0'); xf.setAttribute('fillId', '0'); xf.setAttribute('borderId', '0');
+    xf.setAttribute('applyNumberFormat', '1');
+    xfs.appendChild(xf); xfs.setAttribute('count', xfs.children.length);
+    this.stylesDirty = true;
+    return (this._dateStyle = xfs.children.length - 1);
+  }
+
+  async toBlob() {
+    const xs = new XMLSerializer(), head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+    const ser = { serializeToString: d => xs.serializeToString(d).replace(/^<\?xml[^>]*\?>\s*/, '') };
+    for (const s of Object.values(this.sheets)) {
+      if (s.dirty) await Zip.setText(this.entries.get(this.sheetPaths[s.name]), head + ser.serializeToString(s.doc));
+    }
+    if (this.stylesDirty) await Zip.setText(this.entries.get('xl/styles.xml'), head + ser.serializeToString(this.stylesDoc));
+    // Make Excel recalculate every formula the next time it opens the file.
+    let calc = this.wbDoc.getElementsByTagNameNS(NS, 'calcPr')[0];
+    if (!calc) {
+      calc = this.wbDoc.createElementNS(NS, 'calcPr');
+      const root = this.wbDoc.documentElement, dn = this.wbDoc.getElementsByTagNameNS(NS, 'definedNames')[0] || this.wbDoc.getElementsByTagNameNS(NS, 'sheets')[0];
+      root.insertBefore(calc, dn.nextSibling);
+    }
+    calc.setAttribute('fullCalcOnLoad', '1');
+    await Zip.setText(this.entries.get('xl/workbook.xml'), head + ser.serializeToString(this.wbDoc));
+    return Zip.write(this.entries);
+  }
+  async loadStyles() { this.stylesDoc = await this.parse('xl/styles.xml'); }
+
+  // ----- reading -----
+  items() {
+    const out = [], S = this.sheets.Items;
+    S.each(n => out.push({ row: n, name: String(S.get(1, n)), unit: String(S.get(9, n)), min: Number(S.get(10, n)) || 0 }));
+    return out;
+  }
+  stock() {
+    const out = [], S = this.sheets.Stock;
+    S.each(n => out.push({ row: n, item: String(S.get(1, n)), qty: Number(S.get(2, n)) || 0, purchased: S.get(3, n), expires: S.get(4, n), container: String(S.get(5, n)) }));
+    return out;
+  }
+  containers() {
+    const out = [], S = this.sheets.Containers;
+    S.each(n => out.push({ row: n, code: String(S.get(1, n)), name: String(S.get(2, n)), kind: String(S.get(3, n)) }));
+    return out;
+  }
+  column(sheet, col) {
+    const out = [], S = this.sheets[sheet];
+    for (let n = 2; n <= LIMITS[sheet]; n++) { const v = S.get(col, n); if (v !== '') out.push(String(v)); }
+    return out;
+  }
+  lists() {
+    const L = {};
+    for (const k of Object.keys(LISTCOL)) L[k] = this.column('Lists', LISTCOL[k]);
+    L.location = this.column('Locations', 1);
+    return L;
+  }
+  total(item, container) {
+    let t = 0;
+    for (const s of this.stock()) if (same(s.item, item) && (!container || same(s.container, container))) t += s.qty;
+    return t;
+  }
+
+  // ----- writing -----
+  ensureOption(kind, value) {
+    value = String(value || '').trim();
+    if (!value) return;
+    const sheet = kind === 'location' ? 'Locations' : 'Lists', col = kind === 'location' ? 1 : LISTCOL[kind], S = this.sheets[sheet];
+    let free = 0;
+    for (let n = 2; n <= LIMITS[sheet]; n++) {
+      const v = S.get(col, n);
+      if (v === '') { if (!free) free = n; } else if (same(v, value)) return;
+    }
+    if (free) S.set(col, free, value);
+  }
+  needItem(name) {
+    const it = this.items().find(i => same(i.name, name));
+    if (!it) throw new Error('"' + name + '" is not on the Items sheet. Add it on the New item tab first.');
+    return it;
+  }
+  needContainer(code) {
+    if (!code) return null;
+    const c = this.containers().find(c => same(c.code, code));
+    if (!c) throw new Error('Container "' + code + '" was not found.');
+    return c;
+  }
+
+  addStock(f) {
+    const it = this.needItem(f.item), cont = this.needContainer(f.container);
+    if (!(f.qty > 0)) throw new Error('Enter a quantity greater than 0.');
+    const purchased = f.purchased || todayISO();
+    if (f.expires && f.expires < purchased) throw new Error('Best by is before the purchase date.');
+    const S = this.sheets.Stock, r = S.firstEmpty(LIMITS.Stock);
+    if (!r) throw new Error('The Stock sheet is full (3,000 rows).');
+    S.set(1, r, it.name); S.set(2, r, f.qty);
+    S.set(3, r, serialFromISO(purchased), true); S.set(4, r, f.expires ? serialFromISO(f.expires) : '', true);
+    S.set(5, r, cont ? cont.code : '');
+    return 'Added ' + f.qty + ' ' + it.unit + ' of ' + it.name + (cont ? ' to ' + cont.code : '') + '. In stock now: ' + this.total(it.name) + ' ' + it.unit + '.';
+  }
+
+  useStock(f) {
+    const it = this.needItem(f.item), cont = this.needContainer(f.container);
+    if (!(f.qty > 0)) throw new Error('Enter a quantity greater than 0.');
+    const rows = this.stock().filter(s => same(s.item, it.name) && s.qty > 0 && (!cont || same(s.container, cont.code)));
+    const have = rows.reduce((a, s) => a + s.qty, 0);
+    if (f.qty > have) throw new Error('Only ' + have + ' ' + it.unit + ' of ' + it.name + (cont ? ' in ' + cont.code : '') + ' in stock.');
+    const key = v => (typeof v === 'number' ? v : 1e9);
+    rows.sort((a, b) => key(a.expires) - key(b.expires) || key(a.purchased) - key(b.purchased) || a.row - b.row);
+    const S = this.sheets.Stock, lines = [];
+    let need = f.qty;
+    for (const s of rows) {
+      if (need <= 0) break;
+      const take = Math.min(need, s.qty), left = Math.round((s.qty - take) * 1e6) / 1e6;
+      need = Math.round((need - take) * 1e6) / 1e6;
+      lines.push(take + ' from ' + (s.container || 'no container') + (typeof s.expires === 'number' ? ' (best by ' + isoFromSerial(s.expires) + ')' : ''));
+      if (left > 0) S.set(2, s.row, left);
+      else for (let c = 1; c <= 5; c++) S.set(c, s.row, '');
+    }
+    const t = this.total(it.name), warn = it.min > 0 && t <= it.min ? ' LOW: restock at ' + it.min + '.' : '';
+    return 'Used ' + f.qty + ' ' + it.unit + ' of ' + it.name + ': ' + lines.join('; ') + '. Left: ' + t + ' ' + it.unit + '.' + warn;
+  }
+
+  addItem(f) {
+    const name = String(f.name || '').trim();
+    if (!name) throw new Error('Enter a name.');
+    if (this.items().some(i => same(i.name, name))) throw new Error('"' + name + '" is already on the Items sheet.');
+    const S = this.sheets.Items, r = S.firstEmpty(LIMITS.Items);
+    if (!r) throw new Error('The Items sheet is full (1,500 rows).');
+    const unit = f.unit || 'each';
+    this.ensureOption('category', f.category); this.ensureOption('preservation', f.preservation);
+    this.ensureOption('storage', f.storage); this.ensureOption('unit', unit); this.ensureOption('location', f.location);
+    const vals = [name, f.brand, f.barcode, f.category, f.preservation, f.storage, f.location, f.shelf, unit,
+      f.minQty === '' ? '' : Number(f.minQty), f.targetQty === '' ? '' : Number(f.targetQty), f.notes];
+    vals.forEach((v, i) => S.set(i + 1, r, v == null ? '' : v));
+    return 'Added item ' + name + '. Now record batches of it on the Add stock tab.';
+  }
+
+  addContainer(f) {
+    const name = String(f.name || '').trim();
+    if (!name) throw new Error('Enter a name.');
+    const S = this.sheets.Containers, r = S.firstEmpty(LIMITS.Containers);
+    if (!r) throw new Error('The Containers sheet is full (300 rows).');
+    let max = 0;
+    for (const c of this.containers()) { const m = /(\d+)\s*$/.exec(c.code); if (m) max = Math.max(max, +m[1]); }
+    const prefix = ((f.kind || name || 'C').replace(/[^A-Za-z]/g, '')[0] || 'C').toUpperCase();
+    const code = prefix + '-' + String(max + 1).padStart(3, '0');
+    this.ensureOption('kind', f.kind); this.ensureOption('location', f.location);
+    [code, name, f.kind, f.location, f.notes].forEach((v, i) => S.set(i + 1, r, v || ''));
+    return 'Added ' + name + ' with code ' + code + '. Print its label from the Labels sheet.';
+  }
+}
+Book.openFull = async function (buf) { const b = await Book.open(buf); await b.loadStyles(); return b; };
+
+/* ===== Page glue ===== */
+const $ = s => document.querySelector(s);
+let handle = null;
+const DB = {
+  open: () => new Promise((res, rej) => { const q = indexedDB.open('fs-entry', 1); q.onupgradeneeded = () => q.result.createObjectStore('h'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }),
+  async get() { try { const db = await this.open(); return await new Promise(r => { const q = db.transaction('h').objectStore('h').get('file'); q.onsuccess = () => r(q.result); q.onerror = () => r(null); }); } catch (e) { return null; } },
+  async put(v) { try { const db = await this.open(); db.transaction('h', 'readwrite').objectStore('h').put(v, 'file'); } catch (e) { /* optional */ } }
+};
+
+function log(msg, isErr) {
+  const d = document.createElement('div');
+  if (isErr) d.className = 'err';
+  d.textContent = new Date().toLocaleTimeString() + '  ' + msg;
+  $('#log').prepend(d);
+}
+
+function fill(id, values) {
+  const dl = $('#' + id);
+  dl.innerHTML = '';
+  for (const v of values) { const o = document.createElement('option'); o.value = v; dl.appendChild(o); }
+}
+
+let snapshot = null; // item totals for the live info line
+function refresh(book) {
+  const items = book.items(), conts = book.containers(), L = book.lists();
+  fill('dl-items', items.map(i => i.name));
+  fill('dl-containers', conts.map(c => c.code));
+  for (const k of ['category', 'preservation', 'storage', 'unit', 'location', 'kind']) fill('dl-' + k, L[k]);
+  const totals = {};
+  for (const s of book.stock()) totals[s.item.toLowerCase()] = (totals[s.item.toLowerCase()] || 0) + s.qty;
+  snapshot = { items, totals };
+}
+
+function itemInfo(form, out) {
+  const name = form.elements.namedItem('item').value.trim().toLowerCase();
+  const it = snapshot && snapshot.items.find(i => i.name.toLowerCase() === name);
+  $(out).textContent = it ? 'In stock: ' + (snapshot.totals[name] || 0) + ' ' + it.unit + (it.min ? '  (restock at ' + it.min + ')' : '') : '';
+}
+
+async function connect(h) {
+  if ((await h.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await h.requestPermission({ mode: 'readwrite' })) !== 'granted') {
+    throw new Error('Permission to edit the file was not granted.');
+  }
+  handle = h;
+  const book = await Book.openFull(await (await h.getFile()).arrayBuffer());
+  refresh(book);
+  $('#fname').textContent = h.name;
+  $('#welcome').classList.add('hide');
+  $('#app').classList.remove('hide');
+  DB.put(h);
+  log('Opened ' + h.name + ' (' + snapshot.items.length + ' items).');
+}
+
+// Every save re-reads the file first, so changes made elsewhere in the meantime are kept.
+async function save(fn) {
+  if (!handle) throw new Error('Open the workbook first.');
+  const book = await Book.openFull(await (await handle.getFile()).arrayBuffer());
+  const msg = fn(book);
+  const blob = await book.toBlob();
+  try {
+    const w = await handle.createWritable();
+    await w.write(blob);
+    await w.close();
+  } catch (e) {
+    throw new Error('Could not save. Close the workbook in Excel (or OneDrive may be syncing) and try again. (' + (e.message || e.name) + ')');
+  }
+  refresh(book);
+  return msg;
+}
+
+function formData(form) {
+  const o = {};
+  for (const el of form.elements) if (el.name) o[el.name] = el.type === 'number' ? (el.value === '' ? '' : Number(el.value)) : el.value.trim();
+  return o;
+}
+
+function wire(id, method, after) {
+  const form = $(id);
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = form.querySelector('.primary');
+    btn.disabled = true;
+    try {
+      const f = formData(form);
+      log(await save(b => b[method](f)));
+      after(form);
+    } catch (err) { log(err.message || String(err), true); }
+    btn.disabled = false;
+  });
+}
+
+wire('#f-stock', 'addStock', f => { f.elements.qty.value = ''; f.elements.qty.focus(); itemInfo(f, '#info-stock'); });
+wire('#f-use', 'useStock', f => { f.elements.qty.value = ''; f.elements.qty.focus(); itemInfo(f, '#info-use'); });
+wire('#f-item', 'addItem', f => { f.reset(); f.elements.name.focus(); });
+wire('#f-cont', 'addContainer', f => { f.reset(); f.elements.name.focus(); });
+$('#f-stock').elements.namedItem('item').addEventListener('input', () => itemInfo($('#f-stock'), '#info-stock'));
+$('#f-use').elements.namedItem('item').addEventListener('input', () => itemInfo($('#f-use'), '#info-use'));
+$('#f-stock').addEventListener('reset', () => setTimeout(() => itemInfo($('#f-stock'), '#info-stock')));
+$('#f-use').addEventListener('reset', () => setTimeout(() => itemInfo($('#f-use'), '#info-use')));
+
+const tabs = $('#tabs');
+document.querySelectorAll('form[data-tab]').forEach((f, i) => {
+  const b = document.createElement('button');
+  b.textContent = f.dataset.tab; b.type = 'button';
+  b.onclick = () => {
+    document.querySelectorAll('form[data-tab]').forEach(x => x.classList.toggle('hide', x !== f));
+    tabs.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    const first = f.querySelector('input'); if (first) first.focus();
+  };
+  tabs.appendChild(b);
+  if (i === 0) b.classList.add('on');
+});
+
+$('#open').onclick = async () => {
+  try {
+    if (!window.showOpenFilePicker) throw new Error('This browser cannot edit files directly. Use Chrome or Edge on a computer.');
+    const [h] = await window.showOpenFilePicker({ types: [{ description: 'Excel workbook', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }] });
+    await connect(h);
+  } catch (err) { if (err.name !== 'AbortError') { $('#welcome').classList.remove('hide'); alert(err.message || err); } }
+};
+
+DB.get().then(h => {
+  if (!h) return;
+  const b = $('#reopen');
+  b.textContent = 'Reopen ' + h.name;
+  b.classList.remove('hide');
+  b.onclick = async () => { try { await connect(h); } catch (err) { alert(err.message || err); } };
+});
+window.FSEntry = { Book, Zip };
+</script>
+</body>
+</html>
