@@ -27,6 +27,16 @@
   #log div { padding:6px 0; border-bottom:1px solid #eee; font-size:14px; white-space:pre-wrap; }
   #log .err { color:var(--warn); }
   .hide { display:none; }
+  main { max-width:1000px; }
+  #inv-wrap { overflow-x:auto; }
+  table.inv { width:100%; border-collapse:collapse; font-size:14px; }
+  table.inv th, table.inv td { text-align:left; padding:6px 8px; border-bottom:1px solid #eee; vertical-align:top; }
+  table.inv th { cursor:pointer; white-space:nowrap; background:#f0f4ee; }
+  .tag { border-radius:10px; padding:1px 8px; font-size:12px; color:#fff; white-space:nowrap; }
+  .tag.ok { background:#2f6b3a; } .tag.low, .tag.soon { background:#b7791f; } .tag.out, .tag.exp { background:#b42318; }
+  .invbar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .invbar input { flex:1; min-width:180px; width:auto; }
+  .invbar select { width:auto; }
   #welcome p { margin:6px 0; }
 </style>
 </head>
@@ -48,7 +58,16 @@
   <div id="app" class="hide">
     <div class="tabs" id="tabs"></div>
 
-    <form class="card" id="f-stock" data-tab="Add stock">
+    <section class="card" id="inv" data-tab="Inventory">
+      <div class="invbar">
+        <input id="inv-q" placeholder="Search item, category, location, container…" autocomplete="off">
+        <select id="inv-f"><option value="">All items</option><option value="low">Low or out</option><option value="exp">Expired or expiring (90 days)</option><option value="instock">In stock only</option></select>
+      </div>
+      <p class="hint" id="inv-sum"></p>
+      <div id="inv-wrap"></div>
+    </section>
+
+    <form class="card hide" id="f-stock" data-tab="Add stock">
       <label>Item <input name="item" list="dl-items" autocomplete="off" required></label>
       <div class="info" id="info-stock"></div>
       <div class="row2">
@@ -341,7 +360,7 @@ class Book {
   // ----- reading -----
   items() {
     const out = [], S = this.sheets.Items;
-    S.each(n => out.push({ row: n, name: String(S.get(1, n)), unit: String(S.get(9, n)), min: Number(S.get(10, n)) || 0 }));
+    S.each(n => out.push({ row: n, name: String(S.get(1, n)), brand: String(S.get(2, n)), category: String(S.get(4, n)), location: String(S.get(7, n)), unit: String(S.get(9, n)), min: Number(S.get(10, n)) || 0 }));
     return out;
   }
   stock() {
@@ -351,7 +370,7 @@ class Book {
   }
   containers() {
     const out = [], S = this.sheets.Containers;
-    S.each(n => out.push({ row: n, code: String(S.get(1, n)), name: String(S.get(2, n)), kind: String(S.get(3, n)) }));
+    S.each(n => out.push({ row: n, code: String(S.get(1, n)), name: String(S.get(2, n)), kind: String(S.get(3, n)), location: String(S.get(4, n)) }));
     return out;
   }
   column(sheet, col) {
@@ -492,7 +511,66 @@ function refresh(book) {
   const totals = {};
   for (const s of book.stock()) totals[s.item.toLowerCase()] = (totals[s.item.toLowerCase()] || 0) + s.qty;
   snapshot = { items, totals };
+  invData = buildInventory(book);
+  renderInventory();
 }
+
+let invData = [], invSort = { key: 'name', dir: 1 };
+const dateISO = v => v === '' || v == null ? '' : typeof v === 'number' ? isoFromSerial(v) : String(v).slice(0, 10);
+function buildInventory(book) {
+  const conts = {};
+  for (const c of book.containers()) conts[c.code.toLowerCase()] = c;
+  const by = {};
+  for (const s of book.stock()) if (s.qty > 0) (by[s.item.toLowerCase()] = by[s.item.toLowerCase()] || []).push(s);
+  const today = todayISO(), soon = isoFromSerial(serialFromISO(today) + 90);
+  return book.items().map(it => {
+    const rows = (by[it.name.toLowerCase()] || []).map(s => {
+      const c = conts[s.container.toLowerCase()];
+      return { qty: s.qty, bestBy: dateISO(s.expires), where: [s.container, c && c.name, c && c.location].filter(Boolean).join(' - ') };
+    }).sort((a, b) => (a.bestBy || '9999').localeCompare(b.bestBy || '9999'));
+    const total = rows.reduce((t, r) => t + r.qty, 0);
+    const next = rows.map(r => r.bestBy).filter(Boolean).sort()[0] || '';
+    const status = total <= 0 ? 'out' : it.min > 0 && total <= it.min ? 'low' : 'ok';
+    const expiry = next && next < today ? 'exp' : next && next <= soon ? 'soon' : '';
+    return { ...it, rows, total, next, status, expiry };
+  });
+}
+function renderInventory() {
+  const q = $('#inv-q').value.trim().toLowerCase(), f = $('#inv-f').value;
+  const list = invData.filter(i => {
+    const hay = [i.name, i.brand, i.category, i.location, ...i.rows.map(r => r.where)].join(' ').toLowerCase();
+    if (q && !q.split(/\s+/).every(w => hay.includes(w))) return false;
+    if (f === 'low') return i.status !== 'ok';
+    if (f === 'exp') return !!i.expiry;
+    if (f === 'instock') return i.total > 0;
+    return true;
+  });
+  const k = invSort.key;
+  list.sort((a, b) => (typeof a[k] === 'number' ? a[k] - b[k] : String(a[k] || '~').localeCompare(String(b[k] || '~'))) * invSort.dir);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const cols = [['name', 'Item'], ['category', 'Category'], ['total', 'In stock'], ['status', 'Status'], ['next', 'Oldest best-by'], ['location', 'Where']];
+  let h = '<table class="inv"><thead><tr>' + cols.map(c => '<th data-k="' + c[0] + '">' + c[1] + (k === c[0] ? (invSort.dir > 0 ? ' ▲' : ' ▼') : '') + '</th>').join('') + '</tr></thead><tbody>';
+  const label = { ok: 'OK', low: 'Low', out: 'Out' };
+  for (const i of list) {
+    const where = i.rows.length
+      ? i.rows.map(r => esc(r.qty + ' ' + i.unit + ' - ' + (r.where || 'no container') + (r.bestBy ? ' (best by ' + r.bestBy + ')' : ''))).join('<br>')
+      : esc(i.location || '');
+    h += '<tr><td><b>' + esc(i.name) + '</b>' + (i.brand ? '<div class="hint">' + esc(i.brand) + '</div>' : '') + '</td><td>' + esc(i.category) + '</td>'
+      + '<td>' + i.total + ' ' + esc(i.unit) + (i.min ? '<div class="hint">restock at ' + i.min + '</div>' : '') + '</td>'
+      + '<td><span class="tag ' + i.status + '">' + label[i.status] + '</span>' + (i.expiry ? ' <span class="tag ' + i.expiry + '">' + (i.expiry === 'exp' ? 'Expired' : 'Expiring soon') + '</span>' : '') + '</td>'
+      + '<td>' + esc(i.next) + '</td><td>' + where + '</td></tr>';
+  }
+  $('#inv-wrap').innerHTML = h + '</tbody></table>';
+  $('#inv-sum').textContent = list.length + ' of ' + invData.length + ' items shown. ' + invData.filter(i => i.status !== 'ok').length + ' low or out, ' + invData.filter(i => i.expiry).length + ' expired or expiring within 90 days.';
+}
+$('#inv-q').addEventListener('input', renderInventory);
+$('#inv-f').addEventListener('change', renderInventory);
+$('#inv-wrap').addEventListener('click', e => {
+  const th = e.target.closest('th');
+  if (!th) return;
+  invSort = { key: th.dataset.k, dir: invSort.key === th.dataset.k ? -invSort.dir : 1 };
+  renderInventory();
+});
 
 function itemInfo(form, out) {
   const name = form.elements.namedItem('item').value.trim().toLowerCase();
@@ -562,11 +640,11 @@ $('#f-stock').addEventListener('reset', () => setTimeout(() => itemInfo($('#f-st
 $('#f-use').addEventListener('reset', () => setTimeout(() => itemInfo($('#f-use'), '#info-use')));
 
 const tabs = $('#tabs');
-document.querySelectorAll('form[data-tab]').forEach((f, i) => {
+document.querySelectorAll('[data-tab]').forEach((f, i) => {
   const b = document.createElement('button');
   b.textContent = f.dataset.tab; b.type = 'button';
   b.onclick = () => {
-    document.querySelectorAll('form[data-tab]').forEach(x => x.classList.toggle('hide', x !== f));
+    document.querySelectorAll('[data-tab]').forEach(x => x.classList.toggle('hide', x !== f));
     tabs.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
     const first = f.querySelector('input'); if (first) first.focus();
   };
