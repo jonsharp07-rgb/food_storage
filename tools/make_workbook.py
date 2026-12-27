@@ -435,6 +435,9 @@ lb.sheet_view.showGridLines = False
 order = ["Start Here", "Dashboard", "Items", "Stock", "Contents", "Shopping", "Containers", "Locations", "Lists", "Labels"]
 wb._sheets = [wb[n] for n in order]
 wb.calculation.fullCalcOnLoad = True
+import workbook_ui  # noqa: E402  (same folder)
+
+workbook_ui.apply(wb)
 out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "excel")
 os.makedirs(out, exist_ok=True)
 path = os.path.join(out, "Food-Storage-Inventory.xlsx")
