@@ -427,6 +427,18 @@ class Book {
     return 'Added ' + f.qty + ' ' + it.unit + ' of ' + it.name + (cont ? ' to ' + cont.code : '') + '. In stock now: ' + this.total(it.name) + ' ' + it.unit + '.';
   }
 
+  removeBatch(f) {
+    const S = this.sheets.Stock, s = this.stock().find(x => x.row === f.row);
+    if (!s || !same(s.item, f.item) || s.qty <= 0) throw new Error('That batch changed in the workbook. It may have been used or removed elsewhere. Click Reopen or Open workbook to reload.');
+    const take = f.qty === '' || f.qty == null ? s.qty : f.qty;
+    if (!(take > 0) || take > s.qty) throw new Error('Enter a quantity between 0 and ' + s.qty + '.');
+    const left = Math.round((s.qty - take) * 1e6) / 1e6;
+    if (left > 0) S.set(2, s.row, left);
+    else for (let c = 1; c <= 5; c++) S.set(c, s.row, '');
+    const it = this.items().find(i => same(i.name, s.item));
+    return 'Removed ' + take + ' ' + (it ? it.unit : '') + ' of ' + s.item + (s.container ? ' from ' + s.container : '') + '. Left: ' + this.total(s.item) + ' ' + (it ? it.unit : '') + '.';
+  }
+
   useStock(f) {
     const it = this.needItem(f.item), cont = this.needContainer(f.container);
     if (!(f.qty > 0)) throw new Error('Enter a quantity greater than 0.');
@@ -526,7 +538,7 @@ function buildInventory(book) {
   return book.items().map(it => {
     const rows = (by[it.name.toLowerCase()] || []).map(s => {
       const c = conts[s.container.toLowerCase()];
-      return { qty: s.qty, bestBy: dateISO(s.expires), where: [s.container, c && c.name, c && c.location].filter(Boolean).join(' - ') };
+      return { row: s.row, qty: s.qty, bestBy: dateISO(s.expires), where: [s.container, c && c.name, c && c.location].filter(Boolean).join(' - ') };
     }).sort((a, b) => (a.bestBy || '9999').localeCompare(b.bestBy || '9999'));
     const total = rows.reduce((t, r) => t + r.qty, 0);
     const next = rows.map(r => r.bestBy).filter(Boolean).sort()[0] || '';
@@ -553,7 +565,7 @@ function renderInventory() {
   const label = { ok: 'OK', low: 'Low', out: 'Out' };
   for (const i of list) {
     const where = i.rows.length
-      ? i.rows.map(r => esc(r.qty + ' ' + i.unit + ' - ' + (r.where || 'no container') + (r.bestBy ? ' (best by ' + r.bestBy + ')' : ''))).join('<br>')
+      ? i.rows.map(r => '<div>' + esc(r.qty + ' ' + i.unit + ' - ' + (r.where || 'no container') + (r.bestBy ? ' (best by ' + r.bestBy + ')' : '')) + ' <button type="button" class="rm" data-row="' + r.row + '" data-item="' + esc(i.name) + '" data-qty="' + r.qty + '" data-unit="' + esc(i.unit) + '">Remove</button></div>').join('')
       : esc(i.location || '');
     h += '<tr><td><b>' + esc(i.name) + '</b>' + (i.brand ? '<div class="hint">' + esc(i.brand) + '</div>' : '') + '</td><td>' + esc(i.category) + '</td>'
       + '<td>' + i.total + ' ' + esc(i.unit) + (i.min ? '<div class="hint">restock at ' + i.min + '</div>' : '') + '</td>'
@@ -565,7 +577,18 @@ function renderInventory() {
 }
 $('#inv-q').addEventListener('input', renderInventory);
 $('#inv-f').addEventListener('change', renderInventory);
-$('#inv-wrap').addEventListener('click', e => {
+$('#inv-wrap').addEventListener('click', async e => {
+  const rm = e.target.closest('button.rm');
+  if (rm) {
+    const have = Number(rm.dataset.qty), ans = prompt('Remove how many ' + rm.dataset.unit + ' of ' + rm.dataset.item + '? (1 to ' + have + ')', String(have));
+    if (ans === null) return;
+    const qty = Number(ans);
+    if (!(qty > 0 && qty <= have)) { log('Enter a quantity between 0 and ' + have + '.', true); return; }
+    rm.disabled = true;
+    try { log(await save(b => b.removeBatch({ row: Number(rm.dataset.row), item: rm.dataset.item, qty }))); }
+    catch (err) { log(err.message || String(err), true); rm.disabled = false; }
+    return;
+  }
   const th = e.target.closest('th');
   if (!th) return;
   invSort = { key: th.dataset.k, dir: invSort.key === th.dataset.k ? -invSort.dir : 1 };

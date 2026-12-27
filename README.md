@@ -142,7 +142,7 @@ Regenerate it with `python tools/make_workbook.py` (needs `openpyxl`).
 
 **In the app:** Settings → Excel → *Export to Excel* / *Import from Excel…* use the same Items / Stock / Containers / Locations layout, so you can move data between the app and the workbook either way. Import is merge-only: items match on barcode or name+brand, containers on code; nothing is deleted. If an item has rows on the Stock sheet, its batches are replaced by those rows.
 
-**Quick-entry form (no server, no hosting):** `excel/Food-Storage-Entry.html` is a single local file that shows your current inventory (searchable, sortable, with low-stock and expiry flags, and where each batch is stored), adds stock, uses stock (oldest first), and adds items and containers, then writes straight into the workbook.
+**Quick-entry form (no server, no hosting):** `excel/Food-Storage-Entry.html` is a single local file that shows your current inventory (searchable, sortable, with low-stock and expiry flags, and where each batch is stored, with a Remove button per batch), adds stock, uses stock (oldest first), and adds items and containers, then writes straight into the workbook.
 
 1. Close the workbook in Excel (Windows locks open files).
 2. Double-click `Food-Storage-Entry.html` (it opens in Chrome or Edge on a computer).
