@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.1.0';
+  var APP_VERSION = '1.2.0';
 
   // ---------- Defaults for the user-extensible lists ----------
   var DEFAULT_OPTIONS = {
@@ -1555,6 +1555,13 @@
         '<label class="check"><input type="checkbox" id="import-replace"> Replace all data on import instead of merging</label>' +
         '</section>' +
 
+        '<section class="card"><h2>Excel</h2>' +
+        '<p class="muted small">Works with the <em>Food-Storage-Inventory.xlsx</em> workbook. Importing merges: matching items and containers are updated, new ones added, nothing is deleted.</p>' +
+        '<div class="btn-row"><button class="btn" data-action="xlsx">Export to Excel</button>' +
+        (FSSync.canShareFiles() ? '<button class="btn" data-action="xlsx-share">Share Excel file…</button>' : '') +
+        '<label class="btn">Import from Excel…<input type="file" id="import-xlsx" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label></div>' +
+        '</section>' +
+
         '<section class="card"><h2>Alerts</h2>' +
         field('"Expiring soon" means within (days)', '<input type="number" id="soon-days" min="1" max="3650" value="' + S.soonDays + '">') +
         '</section>' +
@@ -1595,6 +1602,8 @@
             await FSSync.exportDownload();
           } else if (a === 'share') {
             await FSSync.exportShare();
+          } else if (a === 'xlsx' || a === 'xlsx-share') {
+            await exportExcel(a === 'xlsx-share');
           } else if (a === 'erase') {
             if (!confirm('Erase ALL inventory data on this device? This cannot be undone. (Synced copies and backups are not affected, but syncing afterwards will NOT restore deleted-on-purpose items.)')) return;
             if (prompt('Type ERASE to confirm') !== 'ERASE') return;
@@ -1634,6 +1643,11 @@
         updateBadges();
       };
       $('#device-name').onchange = function () { FSDB.setMeta('deviceName', this.value.trim() || undefined); };
+      $('#import-xlsx').onchange = async function () {
+        var file = this.files && this.files[0];
+        this.value = '';
+        if (file) await importExcel(file);
+      };
       $('#import-file').onchange = async function () {
         var file = this.files && this.files[0];
         this.value = '';
@@ -1653,6 +1667,123 @@
       route(true);
     } catch (err) {
       toast('Import failed: ' + (err.message || err), { error: true });
+    }
+  }
+
+  // ---------- Excel export / import ----------
+  async function exportExcel(share) {
+    var locName = function (id) { return placeName(id); };
+    var items = live(S.items).sort(byName);
+    var data = { items: [], stock: [], containers: [], locations: [] };
+    items.forEach(function (it) {
+      data.items.push({
+        name: it.name, brand: it.brand, barcode: it.barcode, category: it.category,
+        preservationType: it.preservationType, storageType: it.storageType, location: locName(it.locationId),
+        shelf: it.shelf, unit: it.unit, minQty: it.minQty || '', targetQty: it.targetQty || '', notes: it.notes
+      });
+      fifo(it.batches).forEach(function (b) {
+        var c = getPlace(b.containerId);
+        data.stock.push({ item: it.name, qty: b.qty, purchased: b.purchased || '', expires: b.expires || '', container: c ? c.code : '' });
+      });
+    });
+    live(S.locations).forEach(function (p) {
+      if (isContainer(p)) data.containers.push({ code: p.code, name: p.name, kind: p.kind, location: locName(p.parentId), notes: p.notes });
+      else data.locations.push({ name: p.name });
+    });
+    var buf = await FSExcel.build(data);
+    var name = 'food-storage-' + today() + '.xlsx';
+    var type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    var file = new File([buf], name, { type: type });
+    if (share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Food storage inventory' }); return; }
+      catch (e) { if (e.name === 'AbortError') return; throw e; }
+    }
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  /** Merge-only import: updates matching items/containers, adds new ones, never deletes. */
+  async function importExcel(file) {
+    try {
+      var d = await FSExcel.parse(await file.arrayBuffer());
+      var counts = { items: 0, containers: 0, locations: 0 };
+      var lc = function (s) { return String(s || '').trim().toLowerCase(); };
+
+      var ensureLocation = async function (name) {
+        name = String(name || '').trim();
+        if (!name) return '';
+        var hit = topLocations().find(function (p) { return lc(p.name) === lc(name); });
+        if (hit) return hit.id;
+        var rec = { id: uid(), name: name, updatedAt: Date.now() };
+        await saveRecord('locations', rec);
+        counts.locations++;
+        return rec.id;
+      };
+      for (var i = 0; i < d.locations.length; i++) await ensureLocation(d.locations[i].name);
+
+      for (i = 0; i < d.containers.length; i++) {
+        var c = d.containers[i];
+        var parentId = await ensureLocation(c.location);
+        var existing = c.code ? findPlaceByCode(c.code) : null;
+        if (existing && !isContainer(existing)) continue;
+        var rec = existing ? Object.assign({}, existing) : { id: uid(), type: 'container', code: c.code || nextContainerCode(c.kind || c.name) };
+        var next = { name: c.name || c.code, kind: c.kind, parentId: parentId, notes: c.notes };
+        var changed = !existing || Object.keys(next).some(function (k) { return (rec[k] || '') !== (next[k] || ''); });
+        if (!changed) continue;
+        Object.assign(rec, next);
+        rec.updatedAt = FSMerge.nextTimestamp(existing);
+        await saveRecord('locations', rec);
+        counts.containers++;
+      }
+
+      var stockBy = {};
+      d.stock.forEach(function (s) { (stockBy[lc(s.item)] = stockBy[lc(s.item)] || []).push(s); });
+      var listFor = { category: 'category', preservationType: 'preservationType', storageType: 'storageType', unit: 'unit' };
+      var all = live(S.items);
+      var seenKeys = {};
+
+      for (i = 0; i < d.items.length; i++) {
+        var r = d.items[i];
+        var key = lc(r.name) + '|' + lc(r.brand);
+        if (seenKeys[key]) continue;
+        seenKeys[key] = 1;
+        var cur = all.find(function (it) { return r.barcode && it.barcode === r.barcode; }) ||
+          all.find(function (it) { return lc(it.name) === lc(r.name) && lc(it.brand) === lc(r.brand); });
+        var item = cur ? JSON.parse(JSON.stringify(cur)) : { id: uid(), batches: [], photoId: '' };
+        var before = JSON.stringify(cur ? { n: cur.name, b: cur.brand, c: cur.barcode, k: cur.category, p: cur.preservationType, s: cur.storageType, l: cur.locationId, h: cur.shelf, u: cur.unit, m: cur.minQty, t: cur.targetQty, o: cur.notes, ba: cur.batches } : 0);
+        item.name = r.name; item.brand = r.brand; item.barcode = r.barcode; item.category = r.category;
+        item.preservationType = r.preservationType; item.storageType = r.storageType;
+        item.locationId = await ensureLocation(r.location);
+        item.shelf = r.shelf; item.unit = r.unit || item.unit || 'each';
+        item.minQty = r.minQty === '' ? 0 : r.minQty; item.targetQty = r.targetQty === '' ? 0 : r.targetQty;
+        item.notes = r.notes;
+        var rows = stockBy[lc(r.name)];
+        if (rows) {
+          var old = item.batches || [];
+          item.batches = rows.filter(function (s) { return s.qty > 0; }).map(function (s) {
+            var cont = s.container ? findPlaceByCode(s.container) : null;
+            var cid = cont && isContainer(cont) ? cont.id : '';
+            var prev = old.find(function (b) { return b.expires === s.expires && b.purchased === s.purchased && (b.containerId || '') === cid && b.qty === s.qty; });
+            var batch = { id: prev ? prev.id : uid(), qty: s.qty, purchased: s.purchased, expires: s.expires };
+            if (cid) batch.containerId = cid;
+            return batch;
+          });
+        }
+        var after = JSON.stringify({ n: item.name, b: item.brand, c: item.barcode, k: item.category, p: item.preservationType, s: item.storageType, l: item.locationId, h: item.shelf, u: item.unit, m: item.minQty, t: item.targetQty, o: item.notes, ba: item.batches });
+        if (cur && before === after) continue;
+        Object.keys(listFor).forEach(function (f) { if (item[f]) addOption(listFor[f], item[f]); });
+        await saveItem(item, cur);
+        counts.items++;
+      }
+      FSSync.schedule(500);
+      toast('Excel import: ' + counts.items + ' item(s), ' + counts.containers + ' container(s), ' + counts.locations + ' location(s) added/updated');
+      route(true);
+    } catch (err) {
+      toast('Excel import failed: ' + (err.message || err), { error: true });
     }
   }
 

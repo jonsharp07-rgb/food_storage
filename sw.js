@@ -1,6 +1,6 @@
 /* Service worker: offline app shell + Android share-target import. */
 'use strict';
-var CACHE = 'food-storage-v2';
+var CACHE = 'food-storage-v3';
 var ASSETS = [
   './',
   'index.html',
@@ -10,9 +10,11 @@ var ASSETS = [
   'js/merge.js',
   'js/db.js',
   'js/scanner.js',
+  'js/excel.js',
   'js/sync.js',
   'js/app.js',
   'vendor/zxing.min.js',
+  'vendor/xlsx.mini.min.js',
   'icons/icon.svg',
   'icons/icon-192.png',
   'icons/icon-512.png',

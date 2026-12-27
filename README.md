@@ -128,6 +128,22 @@ You can mix methods. For example, two computers can use a linked OneDrive file w
 
 Thumbnails (a few KB each) always sync. Full-size photos (about 50–150 KB each) sync only from devices where **Sync full-size photos** is ticked. Hundreds of full photos make the sync file large and slow on mobile data, so leave it off on phones if you like.
 
+## Excel
+
+**Standalone workbook:** `excel/Food-Storage-Inventory.xlsx` is a complete inventory that works in Excel without the web app (Windows, Mac, and Excel for iPhone/Android when stored in OneDrive). It uses only plain formulas (no macros or dynamic arrays). Sheets:
+
+- **Start Here**: instructions. **Dashboard**: totals plus expired / expiring-soon list (change the "soon" days in C3).
+- **Items** (fill columns A–L; M–Q calculate): total, Low/OK status, next best-by, buy amount. Room for 1,500 items.
+- **Stock**: one row per batch (item, qty, purchased, best by, container code). Room for 3,000 rows; sorted "use order" is calculated.
+- **Contents**: type a container code or location name to list what is in it, with a grouped quantity table (by category, preservation type or storage type).
+- **Shopping**: automatic from low stock, plus a manual list. **Containers**, **Locations**, **Lists** (dropdown values), **Labels** (print-ready letter sheet, 100 labels, text only).
+
+Regenerate it with `python tools/make_workbook.py` (needs `openpyxl`).
+
+**In the app:** Settings → Excel → *Export to Excel* / *Import from Excel…* use the same Items / Stock / Containers / Locations layout, so you can move data between the app and the workbook either way. Import is merge-only: items match on barcode or name+brand, containers on code; nothing is deleted. If an item has rows on the Stock sheet, its batches are replaced by those rows.
+
+Limits: the workbook has no barcode scanning, no one-tap "use 1", and no QR on labels (use the app's QR labels for that).
+
 ## Limits and design decisions
 
 - **Google Drive direct sync is not included.** A browser-only app can get Google tokens that last about one hour, with no refresh token. The app would have to send you through Google sign-in again almost every time. Full Drive access also requires Google's app verification. Use the Google Drive *desktop* app with Option A, or use Dropbox for phones.
@@ -149,6 +165,8 @@ js/merge.js             Sync merge logic (pure, tested)
 js/sync.js              Linked file, Dropbox and backup sync
 js/scanner.js           Camera / photo barcode scanning
 js/config.js            Optional deployment settings (Dropbox app key)
+js/excel.js             Excel import/export (uses vendor/xlsx.mini.min.js, SheetJS, Apache-2.0)
+excel/                  Standalone Excel workbook (built by tools/make_workbook.py)
 vendor/zxing.min.js     ZXing barcode decoder (Apache-2.0, see vendor/ZXING-LICENSE)
 icons/                  App icons (regenerate PNGs with: python tools/make_icons.py)
 tests/                  Merge logic tests
