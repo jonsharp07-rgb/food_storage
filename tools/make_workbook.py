@@ -438,6 +438,9 @@ wb.calculation.fullCalcOnLoad = True
 import workbook_ui  # noqa: E402  (same folder)
 
 workbook_ui.apply(wb)
+import flatten_inputs  # noqa: E402
+
+flatten_inputs.apply(wb)
 out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "excel")
 os.makedirs(out, exist_ok=True)
 path = os.path.join(out, "Food-Storage-Inventory.xlsx")

@@ -133,14 +133,14 @@ Thumbnails (a few KB each) always sync. Full-size photos (about 50–150 KB each
 **Standalone workbook:** `excel/Food-Storage-Inventory.xlsx` is a complete inventory that works in Excel without the web app (Windows, Mac, and Excel for iPhone/Android when stored in OneDrive). It uses only plain formulas (no macros or dynamic arrays). Sheets:
 
 - **Start Here**: instructions. **Dashboard**: totals plus expired / expiring-soon list (change the "soon" days in C3).
-- **Items** (fill columns A–L; M–Q calculate): total, Low/OK status, next best-by, buy amount. Room for 1,500 items.
-- **Stock**: one row per batch (item, qty, purchased, best by, container code). Room for 3,000 rows; sorted "use order" is calculated.
+- **Inventory**: the only sheet you type on. One row per batch: item, qty, purchased, best by, container code/name/kind, location, plus item details (brand, category, preservation, storage, unit, restock at, target, shelf, notes). Item and container details only need to be filled on one row; the last non-blank value wins. Room for 3,000 rows; sorting and filtering are safe.
+- **Items**, **Stock**, **Containers**, **Locations** are calculated, protected views (Review > Unprotect Sheet, no password). Items shows totals, Low/OK status, next best-by and buy amount.
 - **Contents**: type a container code or location name to list what is in it, with a grouped quantity table (by category, preservation type or storage type).
 - **Shopping**: automatic from low stock, plus a manual list. **Containers**, **Locations**, **Lists** (dropdown values), **Labels** (print-ready letter sheet, 100 labels, text only).
 
 Regenerate it with `python tools/make_workbook.py` (needs `openpyxl`).
 
-**In the app:** Settings → Excel → *Export to Excel* / *Import from Excel…* use the same Items / Stock / Containers / Locations layout, so you can move data between the app and the workbook either way. Import is merge-only: items match on barcode or name+brand, containers on code; nothing is deleted. If an item has rows on the Stock sheet, its batches are replaced by those rows.
+**In the app:** Settings → Excel → *Export to Excel* / *Import from Excel…* use the Items / Stock / Containers / Locations layout, which the flat workbook shows as calculated views, so exports open fine but importing edits made there is not supported; import is best used with the app's own exports. Import is merge-only: items match on barcode or name+brand, containers on code; nothing is deleted. If an item has rows on the Stock sheet, its batches are replaced by those rows.
 
 Limits: the workbook has no barcode scanning, no one-tap "use 1", and no QR on labels (use the app's QR labels for that).
 
